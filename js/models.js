@@ -347,51 +347,240 @@ function frustum(b, [x0, z0, x1, z1], y0, [u0, v0, u1, v1], y1, sideC, topC) {
   quad(b, t, T.WHITE, topC);
 }
 
+export const wheelX = spec => spec.wide - 0.14;
+
+// Quad lit by its own normal, facing away from the middle of the car
+function panel(b, p, tile, c, w = 1, h = 1) {
+  const u = p[2].map((v, i) => v - p[0][i]), v = p[3].map((q, i) => q - p[1][i]);
+  let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const l = Math.hypot(...n) || 1, mid = [0, 1, 2].map(i => (p[0][i] + p[1][i] + p[2][i] + p[3][i]) / 4);
+  if (n[0] * mid[0] + n[1] * (mid[1] - 0.6) + n[2] * mid[2] < 0) n = n.map(q => -q);
+  quad(b, p, tile, c, w, h, 1, 0.82 + (n[0] * 0.13 + n[1] * 0.22 - n[2] * 0.04) / l);
+}
+
+const mix = (a, b, t) => a + (b - a) * t;
+
+// Body lofted along the car from a roof-line profile, with real wheel arches, then trimmed with parts
 export function carMesh(spec, paint) {
-  const b = [], dark = [0.1, 0.11, 0.14], chrome = [0.7, 0.7, 0.72], black = [0.07, 0.07, 0.08];
-  const { half: L, wide: X, belt, roof, cabin: [c0, c1, c2, c3] } = spec;
+  const b = [], black = [0.08, 0.08, 0.09], rubber = [0.15, 0.15, 0.16], chrome = [0.8, 0.8, 0.82], grey = [0.44, 0.45, 0.47];
+  const { half: L, wide: X, belt, roof, axle, look: k, wreck } = spec, [c0, c1, c2, c3] = spec.cabin;
   if (spec.police) paint = [0.94, 0.94, 0.92];
   if (spec.taxi) paint = [0.95, 0.9, 0.74];
-  const doors = spec.police ? [0.12, 0.28, 0.66] : paint, low = doors.map(v => v * 0.8), top = paint.map(v => v * 0.94);
+  const metal = wreck ? rubber : chrome, dark = paint.map(v => v * 0.72), white = wreck ? paint : [0.94, 0.92, 0.86];
+  const cap = k.pale || k.twoTone ? white : k.canvas ? [0.24, 0.2, 0.18] : paint;
+  const SILL = 0.26, R = 0.43, CREASE = 0.58, HUB = 0.36;
+  const both = fn => { fn(-1); fn(1); };
 
-  box(b, -X, 0.32, -L, X, 0.62, L, low);
-  if (spec.tall) {
-    frustum(b, [-X, -L, X, L], 0.62, [-X, -L + 0.08, X, L - 0.02], belt, paint, paint);
-    // Window band under a painted roof; vans only glaze the front
-    const band = roof - 0.35, back = spec.half > 4 ? c2 : -0.7;
-    frustum(b, [-X + 0.03, c0, X - 0.03, back], belt, [-X + 0.1, c1, X - 0.1, back], band, dark, dark);
-    if (back < c2) frustum(b, [-X, back, X, c3], belt, [-X + 0.05, back, X - 0.05, c3], band, paint, paint);
-    frustum(b, [-X + 0.08, c1, X - 0.08, c3], band, [-X + 0.16, c1 + 0.1, X - 0.16, c3 - 0.05], roof, paint, top);
-    if (L > 4) for (let z = c0 + 1.6; z < c2; z += 1.6) box(b, -X - 0.01, belt, z - 0.1, X + 0.01, band, z + 0.1, paint);
-  } else {
-    const deck = Math.min(c3 - 0.1, L);
-    frustum(b, [-X, -L, X, c0], 0.62, [-X + 0.07, -L + 0.08, X - 0.07, c0], belt, paint, paint);
-    frustum(b, [-X, c0, X, deck], 0.62, [-X + 0.05, c0, X - 0.05, deck], belt + 0.02, doors, doors);
-    if (deck < L) frustum(b, [-X, deck, X, L], 0.62, [-X + 0.07, deck, X - 0.07, L - 0.06], belt, paint, paint);
-    frustum(b, [-X + 0.09, c0 - 0.03, X - 0.09, c3], belt, [-X + 0.27, c1, X - 0.27, c2], roof, dark, top);
+  // ---------- Body shape ----------
+  const line = [...k.nose.map(([d, y]) => [d - L, y]), [c0, belt], [Math.min(c3, L - k.tail[0][0] - 0.01), belt], ...k.tail.map(([d, y]) => [L - d, y])];
+  const topY = z => {
+    for (let i = 1; i < line.length; i++) if (z <= line[i][0]) return mix(line[i - 1][1], line[i][1], (z - line[i - 1][0]) / (line[i][0] - line[i - 1][0] || 1));
+    return line[line.length - 1][1];
+  };
+  const arch = z => (k.skirt && z > 0 ? Infinity : Math.abs(Math.abs(z) - axle));
+  const bottom = z => { const d = arch(z); return d < R ? Math.min(topY(z) - 0.05, Math.max(SILL, HUB + Math.sqrt(R * R - d * d))) : SILL; };
+  const widthAt = z => { const d = Math.max(0, 1 - (L - Math.abs(z)) / 0.5); return X * (1 - k.taper * d * d); };
+  const levels = z => { const lo = bottom(z), top = topY(z), mid = Math.max(lo, Math.min(CREASE, top - 0.02)); return [lo, mid, mix(mid, top, 0.6), top]; };
+  const FACTOR = [0.96, 1, mix(1, k.shoulder, 0.35), k.shoulder];
+  const sideX = (z, y) => {
+    const top = topY(z), mid = Math.min(CREASE, top - 0.02), hi = mix(mid, top, 0.6), w = widthAt(z);
+    if (y <= mid) return w * mix(FACTOR[0], 1, (y - SILL) / (mid - SILL));
+    return w * (y <= hi ? mix(1, FACTOR[2], (y - mid) / (hi - mid)) : mix(FACTOR[2], FACTOR[3], (y - hi) / (top - hi)));
+  };
+
+  const stops = line.map(p => p[0]).concat(-L + 0.12, -L + 0.3, L - 0.3, L - 0.12);
+  for (const s of [-1, 1]) for (const d of [-1, -0.94, -0.75, -0.42, 0, 0.42, 0.75, 0.94, 1]) stops.push(s * axle + d * R);
+  const zs = stops.filter(z => Math.abs(z) <= L).sort((p, q) => p - q).filter((z, i, all) => !i || z - all[i - 1] > 0.004);
+  const lower = k.twoTone && !wreck ? white : paint;
+  for (let i = 1; i < zs.length; i++) {
+    const z0 = zs[i - 1], z1 = zs[i], A = levels(z0), B = levels(z1);
+    const band = spec.police && z0 > c0 - 0.4 && z1 < c3 + 0.4 ? [0.12, 0.28, 0.66] : null;
+    both(s => {
+      for (let j = 0; j < 3; j++) {
+        const c = j === 1 && band ? band : j === 0 ? lower.map(v => v * 0.92) : j === 1 || !k.twoTone ? (k.twoTone ? lower : paint) : paint;
+        panel(b, [[s * sideX(z0, A[j]), A[j], z0], [s * sideX(z1, B[j]), B[j], z1], [s * sideX(z1, B[j + 1]), B[j + 1], z1], [s * sideX(z0, A[j + 1]), A[j + 1], z0]], T.WHITE, c);
+      }
+      // Slightly crowned hood and deck
+      panel(b, [[s * sideX(z0, A[3]), A[3], z0], [s * sideX(z1, B[3]), B[3], z1], [0, B[3] + 0.025, z1], [0, A[3] + 0.025, z0]], T.WHITE, paint);
+    });
   }
-  if (spec.stripes) for (const x of [-0.4, 0.4]) box(b, x - 0.13, belt, -L + 0.2, x + 0.13, belt + 0.015, c0, black);
-  if (spec.spoiler) { box(b, -X + 0.08, belt + 0.24, L - 0.35, X - 0.08, belt + 0.31, L, top); for (const x of [-0.6, 0.6]) box(b, x - 0.05, belt, L - 0.25, x + 0.05, belt + 0.25, L - 0.12, black); }
-  if (spec.taxi) box(b, -0.35, roof, 0.1, 0.35, roof + 0.2, 0.35, [1, 0.82, 0.2], T.GLOW);
+  for (const z of [-L, L]) {
+    const A = levels(z);
+    for (let j = 0; j < 3; j++) panel(b, [[-sideX(z, A[j]), A[j], z], [sideX(z, A[j]), A[j], z], [sideX(z, A[j + 1]), A[j + 1], z], [-sideX(z, A[j + 1]), A[j + 1], z]], T.WHITE, lower);
+  }
+  // Floor and wheel wells
+  box(b, -X + 0.3, 0.2, -L + 0.12, X - 0.3, Math.min(0.72, topY(-L + 0.12) - 0.06), L - 0.12, black);
+
+  // ---------- Parts on the sides ----------
+  // Strip following the flank between two points, lifted just off the paint
+  const flank = (z0, y0, z1, y1, thick, c, lift = 0.014, tile = T.WHITE) => both(s => {
+    const x = (z, y) => s * (sideX(z, y) + lift);
+    panel(b, [[x(z0, y0), y0, z0], [x(z1, y0), y0, z1], [x(z1, y1), y1, z1], [x(z0, y1), y1, z0]], tile, c);
+    if (thick) panel(b, [[x(z0, y1), y1, z0], [x(z1, y1), y1, z1], [s * (sideX(z1, y1) - 0.02), y1, z1], [s * (sideX(z0, y1) - 0.02), y1, z0]], T.WHITE, c);
+  });
+  for (const s of [-1, 1]) {
+    if (k.skirt && s > 0) continue;
+    const lip = k.flare ? 0.09 : 0.035, out = k.flare ? 0.05 : 0.012, n = 10;
+    for (let i = 0; i < n; i++) {
+      const p = [i, i + 1].map(j => { const a = Math.PI * j / n; return [Math.cos(a), Math.sin(a)]; });
+      both(t => {
+        const at = ([u, v], r, l) => { const z = s * axle + u * r, y = Math.min(HUB + v * r, topY(z) - 0.01); return [t * (sideX(z, y) + l), y, z]; };
+        panel(b, [at(p[0], R - 0.01, out), at(p[1], R - 0.01, out), at(p[1], R + lip, k.flare ? 0.02 : out), at(p[0], R + lip, k.flare ? 0.02 : out)], T.WHITE, k.flare ? paint : dark);
+      });
+    }
+  }
+  const from = -axle + R + 0.06, to = axle - R - 0.06;
+  flank(from, SILL, to, SILL + 0.07, false, k.trim === 'chrome' ? metal : black);
+  if (k.trim) flank(from, CREASE - 0.03, to, CREASE + (k.trim === 'chrome' ? 0 : 0.04), true, k.trim === 'chrome' ? metal : black, 0.025);
+  if (k.line && !wreck) flank(from, CREASE + 0.05, to, CREASE + 0.075, false, k.line);
+  if (k.livery && !wreck) [[0.1, 0.32, 0.66], [0.94, 0.92, 0.86], [0.86, 0.16, 0.12]].forEach((c, i) => flank(from, 0.38 + i * 0.055, to, 0.435 + i * 0.055, false, c));
+  if (k.vents) for (let i = 0; i < 4; i++) flank(0.5 + i * 0.1, 0.56, 0.56 + i * 0.1, 0.76, false, black);
+
+  // Door cuts sit under the window pillars, each with a handle
+  const along = s => mix(c0, c3, s), cuts = [c0 + 0.14];
+  k.win.forEach((w, i) => { if (i + 1 < k.win.length || k.doors === 4) cuts.push(along(i + 1 < k.win.length ? (w[1] + k.win[i + 1][0]) / 2 : w[1] + 0.02)); else if (k.win.length === 1) cuts.push(along(w[1] + 0.03)); });
+  if (k.doors) cuts.slice(0, k.doors === 4 ? 3 : 2).forEach((z, i) => {
+    const steps = [Math.max(SILL + 0.08, bottom(z) + 0.02), CREASE, mix(CREASE, belt, 0.6), belt - 0.01];
+    for (let j = 1; j < 4; j++) if (steps[j] > steps[j - 1]) flank(z - 0.012, steps[j - 1], z + 0.012, steps[j], false, dark.map(v => v * 0.55));
+    if (i) flank(z - 0.22, belt - 0.13, z - 0.07, belt - 0.095, true, k.bumper === 'chrome' || k.trim === 'chrome' ? metal : black, 0.035);
+  });
+
+  // ---------- Glasshouse ----------
+  const w0 = X * k.shoulder - 0.015, w1 = w0 - k.tumble, eave = roof - 0.06, glass = wreck ? [0.3, 0.3, 0.3] : W;
+  // Face split into panes: win lists glass as fractions of its length
+  const glazed = (at, win, lo, hi, c) => {
+    let s = 0;
+    const pane = (s0, s1, t0, t1, tile, col) => panel(b, [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)], tile, col);
+    for (const [p, q] of [...win, [1, 1]]) {
+      if (p > s) pane(s, p, 0, 1, T.WHITE, c);
+      if (q > p) { pane(p, q, 0, lo, T.WHITE, c); pane(p, q, lo, hi, T.GLASS, glass); pane(p, q, hi, 1, T.WHITE, c); }
+      s = q;
+    }
+  };
+  both(d => glazed((s, t) => [d * mix(w0, w1, t), mix(belt, eave, t), mix(mix(c0, c3, s), mix(c1, c2, s), t)], k.win, 0.05, 0.88, paint));
+  const across = (za, zb) => (s, t) => { const w = mix(w0, w1, t); return [mix(-w, w, s), mix(belt, eave, t), mix(za, zb, t)]; };
+  glazed(across(c0, c1), [[0.06, 0.94]], 0.04, 0.93, paint);
+  glazed(across(c3, c2), k.win.length === 1 && spec.tall ? [[0.1, 0.46], [0.54, 0.9]] : [[0.09, 0.91]], 0.12, 0.88, paint);
+  const lid = [[-w1, eave, c1], [w1, eave, c1], [w1, eave, c2], [-w1, eave, c2]], crown = [[-w1 + 0.1, roof, c1 + 0.12], [w1 - 0.1, roof, c1 + 0.12], [w1 - 0.1, roof, c2 - 0.12], [-w1 + 0.1, roof, c2 - 0.12]];
+  lid.forEach((p, i) => panel(b, [p, lid[(i + 1) % 4], crown[(i + 1) % 4], crown[i]], T.WHITE, k.canvas ? paint : cap));
+  panel(b, crown, T.WHITE, cap);
+  both(s => box(b, s * w0 + (s < 0 ? -0.15 : 0.01), belt + 0.03, c0 + 0.3, s * w0 + (s < 0 ? -0.01 : 0.15), belt + 0.15, c0 + 0.38, k.bumper === 'chrome' ? metal : black));
+
+  // ---------- Nose and tail ----------
+  // Surface depth of an end at a given height
+  const depth = (end, y) => {
+    const p = end < 0 ? k.nose : [...k.tail].reverse();
+    for (let i = 1; i < p.length; i++) if (y <= p[i][1]) return end * (L - mix(p[i - 1][0], p[i][0], Math.max(0, (y - p[i - 1][1]) / (p[i][1] - p[i - 1][1]))));
+    return end * (L - p[p.length - 1][0]);
+  };
+  const face = (end, x0, y0, x1, y1, lift, tile, c, n = 1) => {
+    const [l, r] = end < 0 ? [x1, x0] : [x0, x1], z0 = depth(end, y0) + end * lift, z1 = depth(end, y1) + end * lift;
+    quad(b, [[l, y0, z0], [r, y0, z0], [r, y1, z1], [l, y1, z1]], tile, c, n, 1);
+  };
+  // Lamps on sloping noses stand upright in their own shells
+  const disc = (end, x, y, r, lift, tile, c) => {
+    const z = depth(end, y - r * 0.5) + end * lift, n = 10, at = a => [x + Math.cos(a) * r, y + Math.sin(a) * r, z];
+    for (let i = 0; i < n; i++) { const p = at(i / n * 2 * Math.PI), q = at((i + 1) / n * 2 * Math.PI); quad(b, [[x, y, z], p, q, q], tile, c); }
+  };
+  const beam = wreck ? [0.2, 0.2, 0.2] : [1, 0.95, 0.75], red = wreck ? [0.2, 0.05, 0.04] : [0.75, 0.08, 0.05], amber = wreck ? rubber : [0.95, 0.5, 0.1], lampTile = wreck ? T.WHITE : T.GLOW;
+  const nw = widthAt(-L) * 0.97, tw = widthAt(L) * 0.97;
+  const high = Math.min(belt, Math.max(...k.nose.map(p => p[1]))) - 0.04, lampY = spec.half > 4 ? 0.8 : k.nose[1][1] < 0.75 ? 0.68 : Math.min(0.72, high - 0.1);
+
+  if (k.grille === 'bar') face(-1, -nw + 0.03, lampY - 0.1, nw - 0.03, lampY + 0.1, 0.012, T.GRILLE, k.rim === 'alloy' || k.rim === 'white' ? [0.35, 0.35, 0.36] : W);
+  if (k.grille === 'slot') { face(-1, -nw + 0.03, lampY - 0.1, nw - 0.03, lampY + 0.09, 0.01, T.WHITE, rubber); for (const y of [-0.05, 0.02]) face(-1, -0.4, lampY + y, 0.4, lampY + y + 0.02, 0.018, T.WHITE, grey); }
+  if (k.grille === 'framed') { face(-1, -0.42, lampY - 0.12, 0.42, lampY + 0.12, 0.02, T.WHITE, metal); face(-1, -0.39, lampY - 0.095, 0.39, lampY + 0.095, 0.03, T.GRILLE, [0.5, 0.5, 0.5]); face(-1, -0.03, lampY - 0.095, 0.03, lampY + 0.095, 0.04, T.WHITE, metal); }
+  if (k.grille === 'upright') {
+    const z = -L - 0.05;
+    box(b, -0.27, 0.5, z, 0.27, belt - 0.01, z + 0.2, metal);
+    quad(b, [[0.22, 0.53, z - 0.012], [-0.22, 0.53, z - 0.012], [-0.22, belt - 0.07, z - 0.012], [0.22, belt - 0.07, z - 0.012]], T.GRILLE, [0.75, 0.75, 0.75], 1, 1.4);
+    box(b, -0.045, 0.53, z - 0.03, 0.045, belt - 0.03, z, paint);
+  }
+  if (k.grille === 'twin') {
+    face(-1, -nw + 0.03, lampY - 0.11, nw - 0.03, lampY + 0.11, 0.01, T.WHITE, black);
+    both(s => { const x0 = s < 0 ? -0.25 : 0.04; face(-1, x0, lampY - 0.07, x0 + 0.21, lampY + 0.09, 0.022, T.WHITE, metal); face(-1, x0 + 0.025, lampY - 0.05, x0 + 0.185, lampY + 0.07, 0.034, T.GRILLE, [0.4, 0.4, 0.4]); });
+  }
+  if (k.grille === 'low') face(-1, -0.6, 0.3, 0.6, 0.41, 0.015, T.WHITE, black);
+  if (k.grille === 'none') face(-1, -0.14, high - 0.13, 0.14, high - 0.1, 0.03, T.WHITE, metal);
+
+  both(s => {
+    const bezel = (x, r) => { disc(-1, x, lampY, r + 0.03, 0.03, T.WHITE, metal); disc(-1, x, lampY, r, 0.045, lampTile, beam); };
+    if (spec.half > 4) { face(-1, s * 0.95 - 0.15, 0.72, s * 0.95 + 0.15, 0.9, 0.02, lampTile, beam); return; }
+    if (k.lamps === 'round') bezel(s * (nw - 0.17), 0.1);
+    if (k.lamps === 'twin') { bezel(s * (nw - 0.14), 0.075); bezel(s * (nw - 0.34), 0.075); }
+    if (k.lamps === 'rect') { face(-1, s * (nw - 0.18) - 0.17, lampY - 0.095, s * (nw - 0.18) + 0.17, lampY + 0.095, 0.02, T.WHITE, metal); face(-1, s * (nw - 0.2) - 0.13, lampY - 0.07, s * (nw - 0.2) + 0.13, lampY + 0.07, 0.03, lampTile, beam); face(-1, s * (nw - 0.03) - 0.035, lampY - 0.07, s * (nw - 0.03) + 0.035, lampY + 0.07, 0.032, T.WHITE, amber); }
+    if (k.lamps === 'covered') { face(-1, s * (nw - 0.2) - 0.2, 0.5, s * (nw - 0.2) + 0.2, 0.61, 0.012, T.WHITE, metal); disc(-1, s * (nw - 0.12), 0.56, 0.055, 0.04, lampTile, beam); disc(-1, s * (nw - 0.27), 0.56, 0.055, 0.04, lampTile, beam); }
+    if (k.lamps === 'slim') { face(-1, s * (nw - 0.24) - 0.2, 0.47, s * (nw - 0.24) + 0.2, 0.55, 0.015, lampTile, beam); }
+    if (k.fogs) { disc(-1, s * 0.25, 0.47, 0.1, 0.15, T.WHITE, black); disc(-1, s * 0.25, 0.47, 0.08, 0.165, lampTile, wreck ? beam : [1, 0.85, 0.4]); }
+    if (k.dam) { const x = s * (nw - 0.24); face(-1, x - 0.13, 0.3, x + 0.13, 0.38, 0.1, T.WHITE, black); }
+  });
+
+  const ry = spec.half > 4 ? 0.95 : Math.min(0.72, k.tail[k.tail.length - 2][1] - 0.1);
+  if (k.rear === 'band') face(1, -tw + 0.06, ry - 0.06, tw - 0.06, ry + 0.07, 0.012, T.WHITE, black);
+  both(s => {
+    const slab = (x, w, y0, y1, c) => face(1, s * x - w / 2, y0, s * x + w / 2, y1, 0.02, c === amber ? T.WHITE : lampTile, c);
+    if (k.rear === 'rect') { slab(tw - 0.2, 0.2, ry - 0.07, ry + 0.07, red); slab(tw - 0.06, 0.08, ry - 0.07, ry + 0.07, amber); }
+    if (k.rear === 'wide') { slab(tw - 0.27, 0.3, ry - 0.07, ry + 0.07, red); slab(tw - 0.07, 0.1, ry - 0.07, ry + 0.07, amber); }
+    if (k.rear === 'tall') { slab(tw - 0.09, 0.13, ry - 0.14, ry + 0.03, red); slab(tw - 0.09, 0.13, ry + 0.03, ry + 0.11, amber); }
+    if (k.rear === 'small') { disc(1, s * (tw - 0.14), ry, 0.085, 0.02, T.WHITE, metal); disc(1, s * (tw - 0.14), ry, 0.06, 0.035, lampTile, red); }
+    if (k.rear === 'round') for (const x of [0.13, 0.31]) { disc(1, s * (tw - x), ry, 0.085, 0.02, T.WHITE, metal); disc(1, s * (tw - x), ry, 0.065, 0.035, lampTile, red); }
+    if (k.rear === 'band') { slab(tw - 0.24, 0.34, ry - 0.045, ry + 0.055, red); }
+  });
+
+  // Bumpers wrap round the corners up to the wheel arches
+  const steel = { chrome: metal, black: rubber, grey, body: dark, none: dark }[k.bumper];
+  if (k.bumper !== 'none') for (const end of [-1, 1]) {
+    const w = widthAt(end * L), back = Math.min(0.4, L - axle - R - 0.04), y0 = 0.33, y1 = k.bumper === 'grey' ? 0.54 : 0.49, tip = end * (L + 0.1);
+    const outer = [[-X - 0.02, end * (L - back)], [-w + 0.06, tip], [w - 0.06, tip], [X + 0.02, end * (L - back)]], inner = [[-X + 0.05, end * (L - back)], [-w + 0.1, end * (L - 0.02)], [w - 0.1, end * (L - 0.02)], [X - 0.05, end * (L - back)]];
+    for (let i = 0; i < 3; i++) {
+      const [p, q, u, v] = [outer[i], outer[i + 1], inner[i], inner[i + 1]];
+      panel(b, [[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]], T.WHITE, steel);
+      panel(b, [[p[0], y1, p[1]], [q[0], y1, q[1]], [v[0], y1, v[1]], [u[0], y1, u[1]]], T.WHITE, steel.map(c => Math.min(1, c * 1.15)));
+    }
+    if (k.bumper !== 'grey') quad(b, [[-w + 0.1, 0.39, tip + end * 0.012], [w - 0.1, 0.39, tip + end * 0.012], [w - 0.1, 0.43, tip + end * 0.012], [-w + 0.1, 0.43, tip + end * 0.012]], T.WHITE, black);
+  }
+  if (!wreck) {
+    const front = [[0.24, 0.34], [-0.24, 0.34], [-0.24, 0.45], [0.24, 0.45]].map(([x, y]) => [x, y, -L - (k.bumper === 'none' ? 0.02 : 0.125)]);
+    quad(b, front, T.PLATE, W);
+    if (k.rear === 'band') face(1, -0.24, ry - 0.19, 0.24, ry - 0.08, 0.02, T.PLATE, W); else face(1, -0.24, ry - 0.07, 0.24, ry + 0.05, 0.02, T.PLATE, W);
+  }
+  for (const x of k.spoiler ? [-0.46, -0.34] : [-0.42]) box(b, x - 0.04, 0.24, L - 0.1, x + 0.04, 0.31, L + 0.14, grey);
+
+  // ---------- Extras ----------
+  if (k.stripes && !wreck) both(s => { const x = s * 0.3; for (let i = 1; i < line.length; i++) { const [z0, y0] = line[i - 1], [z1, y1] = line[i]; if ((z1 > c0 + 0.01 && z0 < c3 - 0.1) || y0 < 0.6 || y1 < 0.6) continue; quad(b, [[x - 0.12, y0 + 0.034, z0], [x + 0.12, y0 + 0.034, z0], [x + 0.12, y1 + 0.034, z1], [x - 0.12, y1 + 0.034, z1]], T.WHITE, black); } flat(b, x - 0.12, c1 + 0.12, x + 0.12, c2 - 0.12, roof + 0.012, T.WHITE, black); });
+  if (k.canvas) for (let z = c1 + 0.25; z < c2 - 0.15; z += 0.2) box(b, -w1 + 0.1, roof, z, w1 - 0.1, roof + 0.015, z + 0.04, [0.32, 0.27, 0.24]);
+  if (k.rack) { both(s => box(b, s * (w1 - 0.08) - 0.02, roof, c1 + 0.3, s * (w1 - 0.08) + 0.02, roof + 0.08, c2 - 0.2, metal)); for (const z of [c1 + 0.6, c2 - 0.6]) box(b, -w1 + 0.08, roof + 0.05, z, w1 - 0.08, roof + 0.08, z + 0.05, metal); }
+  if (k.scoop) { const z = mix(-L, c0, 0.5), y = topY(z); box(b, -0.25, y - 0.05, z, 0.25, y + 0.1, z + 0.45, paint); quad(b, [[0.21, y + 0.03, z - 0.01], [-0.21, y + 0.03, z - 0.01], [-0.21, y + 0.08, z - 0.01], [0.21, y + 0.08, z - 0.01]], T.WHITE, black); }
+  if (k.spoiler === 'lip') box(b, -X * 0.8, topY(L - 0.12), L - 0.2, X * 0.8, topY(L - 0.12) + 0.07, L - 0.05, paint);
+  if (k.spoiler === 'duck') { const z = L - 0.45, y = topY(z); quad(b, [[-0.62, y, z], [0.62, y, z], [0.58, y + 0.14, L - 0.08], [-0.58, y + 0.14, L - 0.08]], T.WHITE, paint); quad(b, [[-0.6, topY(L - 0.12), L - 0.12], [0.6, topY(L - 0.12), L - 0.12], [0.58, y + 0.14, L - 0.08], [-0.58, y + 0.14, L - 0.08]], T.WHITE, dark); }
+  if (k.spoiler === 'roof') box(b, -w1 + 0.06, eave - 0.02, c2 - 0.06, w1 - 0.06, eave + 0.05, c2 + 0.26, paint);
+  if (k.spoiler === 'wing') { box(b, -X + 0.04, belt + 0.28, L - 0.38, X - 0.04, belt + 0.33, L + 0.04, paint); both(s => box(b, s * 0.62 - 0.04, belt - 0.02, L - 0.3, s * 0.62 + 0.04, belt + 0.28, L - 0.1, black)); }
+  if (k.vents) for (let i = 0; i < 4; i++) { const t = 0.2 + i * 0.2, y = mix(belt, eave, 1 - t) + 0.05, z = mix(c2, c3, t); box(b, -w1 + 0.02, y, z - 0.09, w1 - 0.02, y + 0.03, z + 0.09, black); }
+  if (spec.taxi) box(b, -0.3, roof, 0.1, 0.3, roof + 0.17, 0.34, [1, 0.82, 0.2], T.GLOW);
   if (spec.police) box(b, -0.6, roof, 0.25, 0.6, roof + 0.08, 0.6, chrome);
-  for (const z of [-L - 0.12, L - 0.02]) box(b, -X - 0.03, 0.34, z, X + 0.03, 0.5, z + 0.14, spec.tall ? black : chrome);
-  const lx = X - 0.25;
-  for (const x of [-lx, lx]) {
-    quad(b, [[x + 0.2, 0.56, -L - 0.01], [x - 0.2, 0.56, -L - 0.01], [x - 0.2, 0.76, -L + 0.03], [x + 0.2, 0.76, -L + 0.03]], T.GLOW, [1, 0.95, 0.75]);
-    quad(b, [[x - 0.2, 0.56, L + 0.01], [x + 0.2, 0.56, L + 0.01], [x + 0.2, 0.74, L], [x - 0.2, 0.74, L]], T.GLOW, [0.75, 0.08, 0.05]);
-  }
-  for (const x of [-X + 0.09, X - 0.09]) wheel(b, x, 0.34, spec.axle - 0.05);
+
+  both(s => wheel(b, s * (wheelX(spec) - (k.skirt ? 0.06 : 0)), HUB - 0.02, axle, wreck ? 'steel' : k.rim));
   return b;
 }
 
-export function wheel(b, x, y, z) {
-  const r = 0.36, w = 0.13, n = 8;
+// Spokes: colour pairs around the hub; hub: colour of the centre cap
+export const RIMS = {
+  steel: { spokes: [[0.5, 0.5, 0.52], [0.36, 0.36, 0.38]], hub: [0.16, 0.16, 0.17], size: 0.22 },
+  cap: { spokes: [[0.82, 0.82, 0.84], [0.72, 0.72, 0.75]], hub: [0.92, 0.92, 0.94], size: 0.2 },
+  alloy: { spokes: [[0.74, 0.75, 0.78], [0.12, 0.12, 0.13]], hub: [0.6, 0.6, 0.64], size: 0.25 },
+  cross: { spokes: [[0.66, 0.66, 0.68], [0.4, 0.4, 0.42]], hub: [0.85, 0.85, 0.87], size: 0.25 },
+  white: { spokes: [[0.95, 0.94, 0.9], [0.3, 0.3, 0.3]], hub: [0.8, 0.2, 0.15], size: 0.25 },
+};
+
+export function wheel(b, x, y, z, rim = 'steel') {
+  const r = 0.36, w = 0.13, n = 12, { spokes, hub, size } = RIMS[rim];
   for (let k = 0; k < n; k++) {
-    const a = k / n * Math.PI * 2, c = (k + 1) / n * Math.PI * 2;
-    const p = [y + Math.sin(a) * r, z + Math.cos(a) * r], q = [y + Math.sin(c) * r, z + Math.cos(c) * r];
-    quad(b, [[x - w, ...p], [x + w, ...p], [x + w, ...q], [x - w, ...q]], T.WHITE, [0.09, 0.09, 0.1]);
-    for (const s of [-w, w]) {
-      quad(b, [[x + s, y, z], [x + s, ...p], [x + s, ...q], [x + s, ...q]], T.WHITE, k % 2 ? [0.4, 0.4, 0.42] : [0.16, 0.16, 0.17]);
+    const at = (i, d, q) => { const a = i / n * Math.PI * 2; return [x + d, y + Math.sin(a) * q, z + Math.cos(a) * q]; };
+    quad(b, [at(k, -w, r), at(k, w, r), at(k + 1, w, r), at(k + 1, -w, r)], T.WHITE, [0.09, 0.09, 0.1]);
+    for (const s of [-1, 1]) {
+      quad(b, [at(k, s * w, size), at(k, s * w, r), at(k + 1, s * w, r), at(k + 1, s * w, size)], T.WHITE, [0.13, 0.13, 0.14]);
+      // The rim is dished towards the hub
+      quad(b, [at(k, s * (w - 0.05), 0.07), at(k, s * w, size), at(k + 1, s * w, size), at(k + 1, s * (w - 0.05), 0.07)], T.WHITE, spokes[k % 2]);
+      quad(b, [at(k, s * (w - 0.04), 0), at(k, s * (w - 0.04), 0.075), at(k + 1, s * (w - 0.04), 0.075), at(k + 1, s * (w - 0.04), 0)], T.WHITE, hub);
     }
   }
   return b;

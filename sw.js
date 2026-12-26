@@ -1,7 +1,7 @@
 // Offline support. Online players always get the latest files; the cache is the fallback.
 // Paths are relative so the game works from any GitHub Pages sub-folder.
 const PREFIX = 'corvane-';
-const CACHE = PREFIX + '0.1.1';
+const CACHE = PREFIX + '0.1.3';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg', 'icon-512.png', 'img/bihune.png',
   'js/main.js', 'js/city.js', 'js/sim.js', 'js/career.js', 'js/gl.js', 'js/textures.js',

@@ -33,7 +33,11 @@ Touch buttons appear on phones and tablets; tap the radar to open the city map.
 - **Bait**: stay ahead of the police until time is up.
 - **Free ride**: just the city.
 
-There are twelve jobs, and they get harder each time round. Spend your pay in the **garage** on five more cars: a city car, an executive sedan, a delivery van, a rally hatch and a supercar. Each one drives differently.
+There are twelve jobs, and they get harder each time round. Spend your pay in the **garage** on eighteen more cars, from a tiny city car to a mid-engined supercar. Each one drives differently.
+
+The cars are inspired by classic European shapes, but every make, model and badge is fictional.
+
+The camera swings round to look behind the car while you reverse.
 
 Side alleys closed to traffic are shortcuts, and good places to lose the police.
 

@@ -4,7 +4,7 @@ import { DIFFICULTY, Sim } from './sim.js';
 import { Career } from './career.js';
 import { Renderer, IDENTITY, camera, mul, perspective, pose } from './gl.js';
 import { T } from './textures.js';
-import { buildCity, carMesh, pedMesh, propMeshes, quad, wheel } from './models.js';
+import { RIMS, buildCity, carMesh, pedMesh, propMeshes, quad, wheel, wheelX } from './models.js';
 import { BLUE, Hud, RED, YELLOW } from './hud.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -27,11 +27,11 @@ const city = makeCity();
 const sim = new Sim(city);
 let career = new Career(sim, loadSave());
 
-let r, cityMesh, cityChunks, wheelMesh, props, peds;
+let r, cityMesh, cityChunks, wheelMeshes, props, peds;
 const carMeshes = new Map();
 let state = 'gate', selected = 0, items = [], free = false, panel = null, intro = null, shown = GARAGE[0], paused = false;
 let env = structuredClone(ENV[1]), tod = 1;
-const cam = { h: 0, x: 0, y: 0, z: 0, pitch: 0, shake: 0, hood: false };
+const cam = { h: 0, x: 0, y: 0, z: 0, pitch: 0, shake: 0, hood: false, back: false, swing: 0 };
 let clock = 0, notices = [], sparks = [], smoke = [], skids = [], lastRear = null;
 
 function loadSave() {
@@ -288,13 +288,21 @@ function effects(dt) {
 
 // ---------- Camera ----------
 
+// Clear distance from the player towards heading h, up to want
+function clearance(h, want) {
+  const p = sim.player, fx = Math.sin(h), fz = -Math.cos(h);
+  let d = 1;
+  while (d < want && !solidAt(city, p.x + fx * (d + 0.6), p.z + fz * (d + 0.6))) d += 0.3;
+  return d;
+}
+
 function moveCamera(dt) {
   const p = sim.player;
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   if (state === 'garage') {
-    const a = clock * 0.5, d = 5.6 + p.spec.half * 0.5;
+    const a = clock * 0.5, d = 4 + p.spec.half * 0.65;
     // Look slightly past the car so it sits beside the stats
-    Object.assign(cam, { x: p.x - Math.sin(a) * d, z: p.z + Math.cos(a) * d, y: 2.3 + p.spec.roof * 0.3, h: a - (view.width > view.height ? 0.16 : 0), pitch: -0.24 });
+    Object.assign(cam, { x: p.x - Math.sin(a) * d, z: p.z + Math.cos(a) * d, y: 1.8 + p.spec.roof * 0.3, h: a - (view.width > view.height ? 0.16 : 0), pitch: -0.37 });
     return;
   }
   if (state === 'title' || state === 'gate' || state === 'intro' || state === 'confirm' || (state === 'settings' && !paused)) {
@@ -307,7 +315,12 @@ function moveCamera(dt) {
   const travel = p.forward > 4 ? wrap(Math.atan2(p.vx, -p.vz) - p.h) * 0.45 : 0;
   cam.follow = wrap((cam.follow ?? p.h) + wrap(p.h + travel - (cam.follow ?? p.h)) * Math.min(1, 6 * dt));
   if (cam.hood) cam.follow = p.h;
-  cam.h = cam.follow + (input.held('KeyV') ? Math.PI : 0);
+  // Reversing: swing round to the nose and look back over the car, unless a wall ahead leaves no room
+  if (p.throttle < 0 && p.forward < -1) cam.back ||= clearance(p.h, p.spec.half + 2) >= p.spec.half + 2;
+  else if (p.throttle > 0 || p.forward > -0.3) cam.back = false;
+  const swing = cam.back ? Math.PI : 0;
+  cam.swing = cam.hood ? swing : cam.swing + (swing - cam.swing) * Math.min(1, 8 * dt);
+  cam.h = cam.follow + cam.swing + (input.held('KeyV') ? Math.PI : 0);
   const fx = Math.sin(cam.h), fz = -Math.cos(cam.h);
   cam.shake = Math.max(0, cam.shake - dt * 1.2);
   const jolt = () => (Math.random() - 0.5) * cam.shake;
@@ -316,9 +329,7 @@ function moveCamera(dt) {
     return;
   }
   // Pull in when a wall is in the way
-  let d = 1;
-  const want = 4.2 + p.spec.half + p.speed * 0.035;
-  while (d < want && !solidAt(city, p.x - fx * (d + 0.6), p.z - fz * (d + 0.6))) d += 0.3;
+  const want = 4.2 + p.spec.half + p.speed * 0.035, d = clearance(cam.h + Math.PI, want);
   cam.dist = Math.min(d, (cam.dist ?? want) + 6 * dt);
   Object.assign(cam, { x: p.x - fx * cam.dist + jolt(), z: p.z - fz * cam.dist + jolt(), y: p.y + 1.6 + p.spec.roof * 0.95 + jolt(), pitch: -0.17 });
 }
@@ -328,7 +339,7 @@ function moveCamera(dt) {
 function carMeshFor(c) {
   const key = c.mode === 'wreck' ? c.model + '/wreck' : c.model + '/' + c.color;
   if (!carMeshes.has(key)) {
-    const spec = c.mode === 'wreck' ? { ...c.spec, police: false, taxi: false } : c.spec;
+    const spec = c.mode === 'wreck' ? { ...c.spec, police: false, taxi: false, wreck: true } : c.spec;
     carMeshes.set(key, r.mesh(carMesh(spec, c.mode === 'wreck' ? [0.16, 0.14, 0.13] : PAINT[c.color])));
   }
   return carMeshes.get(key);
@@ -385,7 +396,7 @@ function render() {
     const ahead = groundY(city, x + f[0] * 1.5, z + f[1] * 1.5), behind = groundY(city, x - f[0] * 1.5, z - f[1] * 1.5);
     const slope = Math.abs(ahead - behind) > 0.2 || c.y > 0.3 ? Math.atan2(ahead - behind, 3) : 0;
     r.draw(carMeshFor(c), pose(x, c.y, z, a, c.pitch + slope, c.roll));
-    for (const k of [-X + 0.09, X - 0.09]) r.draw(wheelMesh, pose(x + s[0] * k + f[0] * spec.axle, c.y + 0.34 + slope * spec.axle, z + s[1] * k + f[1] * spec.axle, a + c.steer * 0.45));
+    for (const k of [-wheelX(spec), wheelX(spec)]) r.draw(wheelMeshes[c.mode === 'wreck' ? 'steel' : spec.look.rim], pose(x + s[0] * k + f[0] * spec.axle, c.y + 0.34 + slope * spec.axle, z + s[1] * k + f[1] * spec.axle, a + c.steer * 0.45));
     const at = (u, v) => [x + s[0] * u + f[0] * v, c.y + 0.05 + slope * v, z + s[1] * u + f[1] * v];
     quad(fxBuf, [at(-X - 0.1, -L - 0.2), at(X + 0.1, -L - 0.2), at(X + 0.1, L + 0.2), at(-X - 0.1, L + 0.2)], T.WHITE, [0.02, 0.02, 0.03], 1, 1, 0.55);
     if (c.throttle < 0 && c.forward > 0.5) for (const k of [-X + 0.25, X - 0.25]) sprite(x + s[0] * k - f[0] * (L + 0.1), c.y + 0.66, z + s[1] * k - f[1] * (L + 0.1), 0.16, [1, 0.15, 0.08]);
@@ -493,7 +504,7 @@ function boot() {
   const built = buildCity(city);
   cityMesh = r.mesh(built.data);
   cityChunks = built.chunks;
-  wheelMesh = r.mesh(wheel([], 0, 0, 0));
+  wheelMeshes = Object.fromEntries(Object.keys(RIMS).map(k => [k, r.mesh(wheel([], 0, 0, 0, k))]));
   for (const q of city.props) q.base = groundY(city, q.ox, q.oz);
   props = Object.entries(propMeshes()).map(([kind, data]) => ({ mesh: r.mesh(data), reach: kind === 'signal' || kind === 'lamp' ? 140 : 90, list: city.props.filter(q => q.kind === kind) }));
   peds = [0, 1, 2, 3].map(k => r.mesh(pedMesh(k)));

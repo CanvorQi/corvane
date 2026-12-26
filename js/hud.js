@@ -339,7 +339,7 @@ export class Hud {
     const { width: W, height: H } = this.canvas, c = this.ctx, portrait = H > W;
     c.fillStyle = 'rgba(8,6,12,.7)'; c.fillRect(0, 0, W, 30);
     this.text(spec.name, 8, 5, WHITE, 2);
-    this.text(spec.type, 8, 21, YELLOW);
+    this.text(spec.brand + ' - ' + spec.type, 8, 21, YELLOW);
     this.text('$' + career.money, W - 8, 5, YELLOW, 1, 1);
     const tag = model === career.car ? 'IN USE' : career.owned.includes(model) ? 'OWNED' : '$' + price;
     this.text(tag, W - 8, 18, career.owned.includes(model) || career.money >= price ? WHITE : RED, 1, 1);

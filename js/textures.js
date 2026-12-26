@@ -6,6 +6,7 @@ export const T = Object.fromEntries([
   'WHITE', 'GLOW', 'ASPHALT', 'ROAD', 'ZEBRA', 'WALK', 'COBBLE', 'GRASS', 'WATER', 'LEAF',
   'SHUTTER', 'STONE', 'TIMBER', 'BRICK', 'SHOP', 'CAFE', 'ARCADE', 'SLATE', 'SHINGLE', 'HOUSE',
   'GOTHIC', 'ROSE', 'WALLS', 'LATTICE', 'CRATE', 'AWNING',
+  'GLASS', 'GRILLE', 'PLATE',
 ].map((name, k) => [name, k]));
 
 const GLOW = 0, LIT = 128, MATTE = 255;
@@ -158,5 +159,18 @@ export function makeTextures() {
   put(T.LATTICE, (x, y) => ((x + y) % 16 < 3 || (x - y + 32) % 16 < 3 || y % 16 < 2 || x < 2 || x > 29 ? grey(210, 16) : grey(74, 10)));
   put(T.CRATE, (x, y) => (x < 2 || y < 2 || x > 29 || y > 29 ? [120, 84, 48] : y > 13 && y < 18 ? [214, 188, 140] : [176 + rng() * 14, 134 + rng() * 12, 84]));
   put(T.AWNING, x => (x % 8 < 4 ? [255, 255, 255] : [226, 90, 60]));
+
+  // ---------- Cars ----------
+  // Sky reflected in a slanted band
+  put(T.GLASS, (x, y) => {
+    const d = (x + y * 0.8) % 40, k = y * 0.7;
+    return d > 17 && d < 23 || d > 25 && d < 27 ? [92 + k, 112 + k, 128 + k] : [26 + k, 32 + k, 42 + k];
+  });
+  put(T.GRILLE, (x, y) => (y % 6 < 2 ? [150, 150, 152] : [24, 24, 28]));
+  // Blue strip and dark characters, readable as nothing in particular
+  put(T.PLATE, (x, y) => {
+    if (x < 4) return [40, 70, 170];
+    return y > 6 && y < 25 && x > 6 && x < 30 && x % 5 !== 1 && (x * 3 + (y >> 2) * 5) % 7 < 5 ? [40, 40, 44] : [236, 234, 224];
+  });
   return out;
 }
