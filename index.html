@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Corvane</title>
+<meta name="description" content="A retro 3D getaway-driving game that runs in the browser, online or off.">
+<meta name="theme-color" content="#100c14">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-512.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="hud" aria-label="Corvane game screen"></canvas>
+<div id="pad" aria-hidden="true">
+  <div data-btn="pause">II</div>
+  <div class="group left"><div data-btn="left">&#9664;&#xFE0E;</div><div data-btn="right">&#9654;&#xFE0E;</div></div>
+  <div class="group right"><div data-btn="drift">DRIFT</div><div data-btn="brake">BRAKE</div><div data-btn="gas">GAS</div></div>
+</div>
+<p id="error" hidden>Corvane needs WebGL2. Please update your browser or turn on hardware acceleration.</p>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
